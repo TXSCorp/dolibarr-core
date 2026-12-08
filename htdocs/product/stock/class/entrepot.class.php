@@ -248,7 +248,7 @@ class Entrepot extends CommonObject
 
 		$error = 0;
 
-		$this->label = trim($this->label);
+		$this->label = trim((string) $this->label);
 
 		// Error if label not defined
 		if ($this->label == '') {
@@ -350,15 +350,15 @@ class Entrepot extends CommonObject
 			}
 		}
 
-		$this->label = trim($this->label);
+		$this->label = trim((string) $this->label);
 
-		$this->description = trim($this->description);
+		$this->description = trim((string) $this->description);
 
-		$this->lieu = trim($this->lieu);
+		$this->lieu = trim((string) $this->lieu);
 
-		$this->address = trim($this->address);
-		$this->zip = trim($this->zip);
-		$this->town = trim($this->town);
+		$this->address = trim((string) $this->address);
+		$this->zip = trim((string) $this->zip);
+		$this->town = trim((string) $this->town);
 		$this->country_id = ($this->country_id > 0 ? $this->country_id : 0);
 
 		$sql = "UPDATE ".$this->db->prefix()."entrepot";

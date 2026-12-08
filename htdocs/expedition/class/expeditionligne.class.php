@@ -315,6 +315,72 @@ class ExpeditionLigne extends CommonObjectLine
 	 */
 	public $total_localtax2;
 
+	// TXS-CORE-015: declared so Expedition::fetch_lines() does not create them as dynamic properties (PHP 8.2+).
+	/**
+	 * @var int|null Product is on sale (from the product, set by Expedition::fetch_lines())
+	 */
+	public $product_tosell;
+
+	/**
+	 * @var int|null Product is on purchase (from the product, set by Expedition::fetch_lines())
+	 */
+	public $product_tobuy;
+
+	/**
+	 * @var int|null Product uses lots or serial numbers (from the product, set by Expedition::fetch_lines())
+	 */
+	public $product_tobatch;
+
+	/**
+	 * @var int|null Supplier price id of the origin line
+	 */
+	public $fk_fournprice;
+
+	/**
+	 * @var string|null Custom label of the origin line
+	 */
+	public $label;
+
+	/**
+	 * @var float|null Buying price of the origin line
+	 */
+	public $pa_ht;
+
+	/**
+	 * @var string|null VAT source code of the origin line
+	 */
+	public $vat_src_code;
+
+	/**
+	 * @var float|string|null Local tax 1 rate of the origin line
+	 */
+	public $localtax1_tx;
+
+	/**
+	 * @var float|string|null Local tax 2 rate of the origin line
+	 */
+	public $localtax2_tx;
+
+	/**
+	 * @var float|null Unit price of the origin line (deprecated, use subprice)
+	 */
+	public $price;
+
+	/**
+	 * @var int|null Discount id of the origin line
+	 */
+	public $fk_remise_except;
+
+	/**
+	 * @var int|string|null Start date of the origin line (service)
+	 */
+	public $date_start;
+
+	/**
+	 * @var int|string|null End date of the origin line (service)
+	 */
+	public $date_end;
+
 
 	/**
 	 *	Constructor

@@ -121,7 +121,8 @@ class InterfaceActionsAuto extends DolibarrTriggers
 			}
 
 			$object->sendtoid = array();
-			$object->socid = $object->id;
+			// TXS-CORE-015: the event's thirdparty is the company itself (see $societeforactionid below);
+			// Societe has no socid property, so do not create one.
 		} elseif ($action == 'COMPANY_MODIFY') {
 			'@phan-var-force Societe $object';
 			// Load translation files required by the page
@@ -144,7 +145,8 @@ class InterfaceActionsAuto extends DolibarrTriggers
 			}
 
 			$object->sendtoid = array();
-			$object->socid = $object->id;
+			// TXS-CORE-015: the event's thirdparty is the company itself (see $societeforactionid below);
+			// Societe has no socid property, so do not create one.
 		} elseif ($action == 'COMPANY_SENTBYMAIL') {
 			'@phan-var-force Societe $object';
 			// Load translation files required by the page
@@ -1576,7 +1578,11 @@ class InterfaceActionsAuto extends DolibarrTriggers
 			}
 		}
 		// Set $societeforactionid
-		if (isset($object->socid) && $object->socid > 0) {
+		if (($action == 'COMPANY_CREATE' || $action == 'COMPANY_MODIFY') && $object->id > 0) {
+			// TXS-CORE-015: same result as upstream's $object->socid = $object->id in those two branches,
+			// without creating a dynamic socid property on Societe.
+			$societeforactionid = $object->id;
+		} elseif (isset($object->socid) && $object->socid > 0) {
 			$societeforactionid = $object->socid;
 		} elseif (isset($object->fk_soc) && $object->fk_soc > 0) {
 			$societeforactionid = $object->fk_soc;
