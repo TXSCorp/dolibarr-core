@@ -53,10 +53,39 @@ This repository is the **only** source of truth for TXS core changes. Production
 1. Make the change on a branch here, add its `TXS-CORE-nnn` entry to this file, open a PR into
    `txs-production`.
 2. Merge the PR.
-3. On production, as `www-data` (never root):
-   `sudo -H -u www-data git -C /var/www/html/dolibarr pull`
-4. Rebuilds of the Test CI image (`txs-ci-dolibarr` on txs-dev-ci) pick up `txs-production`
+3. **Staging first, always.** Staging (`txs-dev-staging`) is a checkout of branch `txs-staging`
+   at the same path. Bring `txs-staging` up to `txs-production` (a fast-forward; it must not be
+   ahead): `git push origin origin/txs-production:refs/heads/txs-staging`. Then on staging, as
+   `www-data`:
+   `sudo -H -u www-data git -C /var/www/html/dolibarr pull --ff-only`
+4. **Reload PHP-FPM right after the pull:** `sudo systemctl reload php8.3-fpm`. Required
+   whenever the pull changes a class's properties, and harmless otherwise, so always do it (see
+   2026-12-08 below).
+5. **Check staging with logged-in traffic for at least 10 minutes:** no new `PHP Fatal error` in
+   `/var/log/apache2/staging.txscorp.com-error.log` and no new 5xx in
+   `staging.txscorp.com-access.log` since the pull. A page fetched without a session only shows
+   the login page and proves nothing. Log in and open a few pages that use the changed code.
+6. Only when staging is clean: production, as `www-data` (never root), then reload PHP-FPM and
+   check the same way (`erp.txscorp.com-error.log`, `erp.txscorp.com-access.log`):
+   `sudo -H -u www-data git -C /var/www/html/dolibarr pull --ff-only`
+   `sudo systemctl reload php8.3-fpm`
+7. Rebuilds of the Test CI image (`txs-ci-dolibarr` on txs-dev-ci) pick up `txs-production`
    automatically within 30 minutes.
+
+Lessons learned (2026-12-08, TXS-CORE-015):
+
+- **Production went down for 5 minutes because the pull was done on production before staging
+  and PHP-FPM was not reloaded.** From 19:58:00 to 20:03:11 UTC every logged-in request returned
+  HTTP 500: `Attempt to assign property "facture" on null` in `User::loadRights()`
+  (`user/class/user.class.php:1389`). TXS-CORE-015 added `public $trackid;` to `CommonObject`.
+  OPcache (`validate_timestamps` on) recompiled the changed file but kept its cached copy of the
+  child class `User`, built on the old property layout, so `$user->rights` landed in the wrong slot.
+  The same code worked from the CLI (no OPcache). `systemctl reload php8.3-fpm` fixed it at once.
+  Staging broke the same way, so pulling staging first would have caught it.
+- **The Test CI cannot catch this.** Its containers start with an empty OPcache. Only a server that
+  was already running shows it, which is why the staging step exists.
+- **The same applies to `dolibarr-custom` deploys** that add or remove properties on a class that
+  other classes extend.
 
 Lessons learned (2026-11-09):
 
