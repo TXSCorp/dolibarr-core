@@ -101,6 +101,7 @@ Lessons learned (2026-11-09):
 | 22.0.2           | 1                 | TXS-CORE-012  | Reception back-to-draft: variant-aware stock reversal in `setDraft()` (parity with valid/delete) |
 | 22.0.x           | 1                 | TXS-CORE-013  | Remove `$oldpmp > 0` guard so a real zero cost basis is averaged, not overwritten |
 | 22.0.2           | 1                 | TXS-CORE-014  | Raise PDF/document build time limit in `commonGenerateDocument()` from 120 to 600 seconds |
+| 22.0.2           | 15                | TXS-CORE-015  | PHP 8.3 deprecations: null-safe casts, declared properties, bundled PhpSpreadsheet fixes (no behavior change) |
 
 ---
 
@@ -1033,6 +1034,85 @@ error_reporting($err);
 - This edit has no `--- Begin Customization ---` marker. Find it by searching `commonGenerateDocument` for `@set_time_limit(`, and re-apply 600 after any Dolibarr upgrade.
 - `set_time_limit()` only governs PHP's own timer. PHP-FPM `request_terminate_timeout`, Apache `Timeout`/`ProxyTimeout` and the load balancer idle timeout can still end a long request earlier; keep them at least as long if very large documents are expected.
 - Staged copy: `htdocs/custom/.corechanges/htdocs/core/class/commonobject.class.php`.
+
+---
+
+### [2026-12-08] TXS-CORE-015 - Fix PHP 8.3 Deprecations Reported by the Test CI
+
+**Developer:** TXS Corp / Claude (for Seth)
+**Dolibarr Version:** 22.0.2
+**Change Type:** Bugfix
+
+**Files Affected:**
+- `htdocs/product/class/product.class.php`
+- `htdocs/product/stock/class/entrepot.class.php`
+- `htdocs/societe/class/societe.class.php`
+- `htdocs/compta/facture/class/facture.class.php`
+- `htdocs/core/lib/functions.lib.php`
+- `htdocs/core/class/commonobject.class.php`
+- `htdocs/core/triggers/interface_50_modAgenda_ActionsAuto.class.php`
+- `htdocs/expedition/class/expeditionligne.class.php`
+- `htdocs/includes/phpoffice/phpspreadsheet/src/PhpSpreadsheet/Worksheet/Iterator.php`
+- `htdocs/includes/phpoffice/phpspreadsheet/src/PhpSpreadsheet/Worksheet/RowIterator.php`
+- `htdocs/includes/phpoffice/phpspreadsheet/src/PhpSpreadsheet/Worksheet/RowCellIterator.php`
+- `htdocs/includes/phpoffice/phpspreadsheet/src/PhpSpreadsheet/Worksheet/ColumnIterator.php`
+- `htdocs/includes/phpoffice/phpspreadsheet/src/PhpSpreadsheet/Worksheet/ColumnCellIterator.php`
+- `htdocs/includes/phpoffice/phpspreadsheet/src/PhpSpreadsheet/Reader/Xlsx.php`
+- `htdocs/includes/phpoffice/phpspreadsheet/src/PhpSpreadsheet/Reader/Security/XmlScanner.php`
+
+**Description:**
+The TXS Test CI (PHP 8.3, production settings) reported PHP deprecations on every run. Each one was traced to the core line that raised it and fixed there, the same way upstream Dolibarr develop fixed it where it already has:
+
+| Deprecation | Fix |
+| --- | --- |
+| `trim()` / `preg_match()` / `str_replace()`: passing null | `(string)` cast on the value: `Product::create()`/`update()` (label, description, price_label, barcode, accountancy codes), `Entrepot` (label, description, lieu, address, zip, town), `Societe` (localtax1/2_value, `typent_code` in `isACompany()`), `Facture::create()` (ref_client, ref_customer), `dol_string_nospecial()` |
+| Dynamic property `trackid` on Societe, Product, Facture | `public $trackid;` declared on `CommonObject` |
+| Dynamic property `socid` on Societe | The Agenda trigger no longer sets `$object->socid = $object->id` for COMPANY_CREATE / COMPANY_MODIFY; it uses the company id for the event's thirdparty directly (same event as before) |
+| Dynamic properties on `ExpeditionLigne` (product_tosell, product_tobuy, product_tobatch, fk_fournprice, label, pa_ht, vat_src_code, localtax1_tx, localtax2_tx, price, fk_remise_except, date_start, date_end) | Declared on the class; `Expedition::fetch_lines()` sets them |
+| `get_class()` without arguments | `self::class` in `CommonObject::isExistingObject()` |
+| PhpSpreadsheet: `Iterator` return types | `#[\ReturnTypeWillChange]` on rewind/current/key/next/valid in the 5 worksheet iterators |
+| PhpSpreadsheet: `${var}` in strings | `{$var}` in `Reader/Xlsx.php` |
+| PhpSpreadsheet: `libxml_disable_entity_loader()` | Called only on PHP < 8 (as PhpSpreadsheet 1.16+ does); PHP 8 already disables external entities |
+
+No value, query or result changes: a null that used to reach `trim()` becomes `''`, which `trim(null)` already returned.
+
+**Reason / Business Case:**
+> PHP 8.2+ reports these as deprecations, and PHP 9 turns them into errors. They also filled the CI result ("48 deprecations") so a new one from a real change could not be seen. Target: 0 deprecations on every Test CI run.
+
+##### **Code Changes**
+
+**Before Code (Upstream), representative:**
+
+```php
+// product.class.php
+$this->label = trim($this->label);
+// interface_50_modAgenda_ActionsAuto.class.php (COMPANY_CREATE / COMPANY_MODIFY)
+$object->socid = $object->id;
+// ...
+if (isset($object->socid) && $object->socid > 0) {
+// XmlScanner.php
+if (Settings::getLibXmlDisableEntityLoader()) {
+```
+
+**After Code (TXS Customization), representative:**
+
+```php
+// product.class.php
+$this->label = trim((string) $this->label);
+// interface_50_modAgenda_ActionsAuto.class.php
+// TXS-CORE-015: the event's thirdparty is the company itself (see $societeforactionid below);
+// ...
+if (($action == 'COMPANY_CREATE' || $action == 'COMPANY_MODIFY') && $object->id > 0) {
+	$societeforactionid = $object->id;
+} elseif (isset($object->socid) && $object->socid > 0) {
+// XmlScanner.php
+if (Settings::getLibXmlDisableEntityLoader() && \PHP_VERSION_ID < 80000) {
+```
+
+**Upgrade Notes:**
+- The declarations, the Agenda trigger, the iterators and `XmlScanner` carry a `TXS-CORE-015` comment. The `(string)` casts do not; after an upgrade, check whether upstream already casts (develop does for most of them) before re-applying.
+- The PhpSpreadsheet edits go away if Dolibarr upgrades its bundled PhpSpreadsheet to 1.16 or later.
+- Check with a full Test CI run: the result must show 0 deprecations.
 
 ---
 

@@ -63,7 +63,9 @@ class XmlScanner
 
     private function disableEntityLoaderCheck()
     {
-        if (Settings::getLibXmlDisableEntityLoader()) {
+        // TXS-CORE-015: as in PhpSpreadsheet 1.16+, only on PHP < 8 (libxml_disable_entity_loader() is
+        // deprecated in PHP 8, where external entity loading is already disabled by default).
+        if (Settings::getLibXmlDisableEntityLoader() && \PHP_VERSION_ID < 80000) {
             $libxmlDisableEntityLoaderValue = libxml_disable_entity_loader(true);
 
             if (self::$libxmlDisableEntityLoaderValue === null) {
@@ -74,7 +76,7 @@ class XmlScanner
 
     public static function shutdown()
     {
-        if (self::$libxmlDisableEntityLoaderValue !== null) {
+        if (self::$libxmlDisableEntityLoaderValue !== null && \PHP_VERSION_ID < 80000) {
             libxml_disable_entity_loader(self::$libxmlDisableEntityLoaderValue);
             self::$libxmlDisableEntityLoaderValue = null;
         }
