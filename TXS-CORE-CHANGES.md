@@ -46,17 +46,51 @@ Each change entry **must include**:
 ## How a Core Change Reaches Production
 
 This repository is the **only** source of truth for TXS core changes. Production's
-`/var/www/html/dolibarr` is a git checkout of branch `txs-production`, owned by `www-data`.
-`htdocs/custom/` inside it is a separate checkout of `TXSCorp/dolibarr-custom` (branch
-`production`) and is deployed on its own.
+`/var/www/html/dolibarr` is a git checkout of branch `txs-production`, staging's
+(`txs-dev-staging`) is a checkout of branch `txs-staging`; both are owned by `www-data`.
+`htdocs/custom/` inside each is a separate checkout of `TXSCorp/dolibarr-custom` and is deployed
+on its own.
 
-1. Make the change on a branch here, add its `TXS-CORE-nnn` entry to this file, open a PR into
-   `txs-production`.
-2. Merge the PR.
-3. On production, as `www-data` (never root):
-   `sudo -H -u www-data git -C /var/www/html/dolibarr pull`
-4. Rebuilds of the Test CI image (`txs-ci-dolibarr` on txs-dev-ci) pick up `txs-production`
+**Staging first, always.** Nothing is merged into `txs-production` until the same branch has
+been merged into `txs-staging`, deployed to staging and checked there.
+
+1. Make the change on a branch from `txs-production`, add its `TXS-CORE-nnn` entry to this file.
+2. Open a PR from that branch into **`txs-staging`** and merge it.
+3. On staging, as `www-data` (never root), pull and reload PHP-FPM:
+   `sudo -H -u www-data git -C /var/www/html/dolibarr pull --ff-only`
+   `sudo systemctl reload php8.3-fpm`
+   The reload is required whenever the pull changes a class's properties and harmless
+   otherwise, so always do it (see 2026-12-08 below).
+4. **Check staging with logged-in traffic for at least 10 minutes:** no new `PHP Fatal error` in
+   `/var/log/apache2/staging.txscorp.com-error.log` and no new 5xx in
+   `staging.txscorp.com-access.log` since the pull. A page fetched without a session only shows
+   the login page and proves nothing. Log in and open the pages that use the changed code.
+5. Only when staging is clean: open a PR from the **same branch** into `txs-production` and
+   merge it.
+6. On production, as `www-data`, pull and reload PHP-FPM, then check the same way
+   (`erp.txscorp.com-error.log`, `erp.txscorp.com-access.log`):
+   `sudo -H -u www-data git -C /var/www/html/dolibarr pull --ff-only`
+   `sudo systemctl reload php8.3-fpm`
+7. Rebuilds of the Test CI image (`txs-ci-dolibarr` on txs-dev-ci) pick up `txs-production`
    automatically within 30 minutes.
+
+Never merge `txs-staging` into `txs-production` or the other way around; each change reaches
+both branches from its own branch.
+
+Lessons learned (2026-12-08, TXS-CORE-015):
+
+- **Production went down for 5 minutes because TXS-CORE-015 went to production before staging
+  (merged into `txs-production`, pulled on production first) and PHP-FPM was not reloaded.** From 19:58:00 to 20:03:11 UTC every logged-in request returned
+  HTTP 500: `Attempt to assign property "facture" on null` in `User::loadRights()`
+  (`user/class/user.class.php:1389`). TXS-CORE-015 added `public $trackid;` to `CommonObject`.
+  OPcache (`validate_timestamps` on) recompiled the changed file but kept its cached copy of the
+  child class `User`, built on the old property layout, so `$user->rights` landed in the wrong slot.
+  The same code worked from the CLI (no OPcache). `systemctl reload php8.3-fpm` fixed it at once.
+  Staging broke the same way, so pulling staging first would have caught it.
+- **The Test CI cannot catch this.** Its containers start with an empty OPcache. Only a server that
+  was already running shows it, which is why the staging step exists.
+- **The same applies to `dolibarr-custom` deploys** that add or remove properties on a class that
+  other classes extend.
 
 Lessons learned (2026-11-09):
 
